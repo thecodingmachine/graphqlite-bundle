@@ -8,7 +8,7 @@ Symfony bundle for [GraphQLite](https://graphqlite.thecodingmachine.io): build a
 (`#[Query]`, `#[Mutation]`, `#[Type]`, `#[Field]`...) to your classes. The bundle exposes the `/graphql` endpoint and
 integrates GraphQLite with Symfony services, Security, Validator, file uploads and cache.
 
-**Documentation: [docs/index.rst](docs/index.rst)**
+**[Browse the bundle documentation](docs/README.md)**
 
 ## Requirements
 
@@ -54,7 +54,7 @@ integrates GraphQLite with Symfony services, Security, Validator, file uploads a
    }
    ```
 
-Continue with the [getting started tutorial](docs/getting-started.rst).
+Continue with the [getting started tutorial](docs/getting-started.md).
 
 ## Development
 
