@@ -22,7 +22,7 @@ use function json_encode;
 /**
  * Keeps the examples of the docs/ folder honest:
  * - the GraphQL requests shown in the docs are executed against the classes of tests/DocsFixtures;
- * - every "code-block" preceded by a ".. fixture: <path>" comment must match that fixture file;
+ * - every PHP code block preceded by a "<!-- fixture: <path> -->" comment must match that fixture file;
  * - every bundle configuration example must be valid.
  */
 class DocsExamplesTest extends TestCase
@@ -140,10 +140,10 @@ class DocsExamplesTest extends TestCase
     /**
      * @dataProvider provideSnippets
      */
-    public function testSnippetMatchesFixture(string $rstFile, string $fixtureFile, string $snippet): void
+    public function testSnippetMatchesFixture(string $docFile, string $fixtureFile, string $snippet): void
     {
         $fixturePath = __DIR__.'/../'.$fixtureFile;
-        $this->assertFileExists($fixturePath, sprintf('%s references a missing fixture.', $rstFile));
+        $this->assertFileExists($fixturePath, sprintf('%s references a missing fixture.', $docFile));
 
         $fixture = file_get_contents($fixturePath);
         $fixture = preg_replace('/^<\?php\s*/', '', $fixture);
@@ -152,7 +152,7 @@ class DocsExamplesTest extends TestCase
         $this->assertSame(
             $this->normalize($fixture),
             $this->normalize($snippet),
-            sprintf('The code-block of %s for %s is out of sync with the fixture.', $rstFile, $fixtureFile),
+            sprintf('The code block in %s for %s is out of sync with the fixture.', $docFile, $fixtureFile),
         );
     }
 
@@ -161,26 +161,25 @@ class DocsExamplesTest extends TestCase
      */
     public static function provideSnippets(): iterable
     {
-        foreach (glob(__DIR__.'/../docs/*.rst') as $rstPath) {
-            $rstFile = 'docs/'.basename($rstPath);
-            $lines = explode("\n", file_get_contents($rstPath));
+        foreach (glob(__DIR__.'/../docs/*.md') as $docPath) {
+            $docFile = 'docs/'.basename($docPath);
+            $lines = file($docPath, FILE_IGNORE_NEW_LINES);
             $count = count($lines);
 
             for ($i = 0; $i < $count; $i++) {
-                if (!preg_match('/^\.\. fixture: (\S+)$/', $lines[$i], $matches)) {
+                if (!preg_match('/^<!-- fixture: (\S+) -->$/', $lines[$i], $matches)) {
                     continue;
                 }
 
-                // Find the code-block directive following the fixture comment.
                 $j = $i + 1;
                 while ($j < $count && trim($lines[$j]) === '') {
                     $j++;
                 }
-                if ($j >= $count || !preg_match('/^\.\. code-block:: php$/', $lines[$j])) {
-                    throw new \LogicException(sprintf('%s:%d: ".. fixture:" must be followed by a ".. code-block:: php".', $rstFile, $i + 1));
+                if (($lines[$j] ?? null) !== '```php') {
+                    throw new \LogicException(sprintf('%s:%d: The fixture comment must be followed by a PHP code fence.', $docFile, $i + 1));
                 }
 
-                yield $rstFile.' -> '.$matches[1] => [$rstFile, $matches[1], self::readCodeBlock($lines, $j)];
+                yield $docFile.' -> '.$matches[1] => [$docFile, $matches[1], self::readCodeBlock($lines, $j, $docFile)];
             }
         }
     }
@@ -213,58 +212,40 @@ class DocsExamplesTest extends TestCase
      */
     public static function provideBundleConfigs(): iterable
     {
-        foreach (glob(__DIR__.'/../docs/*.rst') as $rstPath) {
-            $rstFile = 'docs/'.basename($rstPath);
-            $lines = explode("\n", file_get_contents($rstPath));
+        foreach (glob(__DIR__.'/../docs/*.md') as $docPath) {
+            $docFile = 'docs/'.basename($docPath);
+            $lines = file($docPath, FILE_IGNORE_NEW_LINES);
 
             foreach ($lines as $i => $line) {
-                if (!preg_match('/^\s*\.\. code-block:: yaml$/', $line)) {
+                if (trim($line) !== '```yaml') {
                     continue;
                 }
 
-                $yaml = self::readCodeBlock($lines, $i);
+                $yaml = self::readCodeBlock($lines, $i, $docFile);
                 if (str_starts_with($yaml, '# config/packages/graphqlite.yaml')) {
-                    yield $rstFile.':'.($i + 1) => [$yaml];
+                    yield $docFile.':'.($i + 1) => [$yaml];
                 }
             }
         }
     }
 
     /**
-     * Returns the dedented content of the code-block whose directive is on line $directive.
+     * Removes the opening fence's indentation while preserving indentation within the example.
      *
      * @param list<string> $lines
      */
-    private static function readCodeBlock(array $lines, int $directive): string
+    private static function readCodeBlock(array $lines, int $openingFence, string $docFile): string
     {
-        $directiveIndent = strlen($lines[$directive]) - strlen(ltrim($lines[$directive]));
+        $indent = strspn($lines[$openingFence], ' ');
         $blockLines = [];
-        for ($j = $directive + 1, $count = count($lines); $j < $count; $j++) {
-            $lineIndent = strlen($lines[$j]) - strlen(ltrim($lines[$j]));
-            if (trim($lines[$j]) !== '' && $lineIndent <= $directiveIndent) {
-                break;
+        for ($j = $openingFence + 1, $count = count($lines); $j < $count; $j++) {
+            if (trim($lines[$j]) === '```') {
+                return implode("\n", $blockLines);
             }
-            $blockLines[] = $lines[$j];
+            $blockLines[] = substr($lines[$j], min($indent, strspn($lines[$j], ' ')));
         }
 
-        return trim(self::dedent($blockLines));
-    }
-
-    /**
-     * @param list<string> $lines
-     */
-    private static function dedent(array $lines): string
-    {
-        $indent = null;
-        foreach ($lines as $line) {
-            if (trim($line) === '') {
-                continue;
-            }
-            $lineIndent = strlen($line) - strlen(ltrim($line));
-            $indent = $indent === null ? $lineIndent : min($indent, $lineIndent);
-        }
-
-        return implode("\n", array_map(static fn (string $line): string => (string) substr($line, (int) $indent), $lines));
+        throw new \LogicException(sprintf('%s:%d: The code fence is missing its closing line.', $docFile, $openingFence + 1));
     }
 
     private function normalize(string $code): string
