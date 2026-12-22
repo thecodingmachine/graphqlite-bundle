@@ -59,6 +59,8 @@ class GraphQLiteCompilerPass implements CompilerPassInterface
 
     private string $cacheDir;
 
+    private string $apcuSeed;
+
     private ?CacheInterface $cache = null;
 
     private ?ClassBoundCacheContractInterface $codeCache = null;
@@ -73,6 +75,9 @@ class GraphQLiteCompilerPass implements CompilerPassInterface
         $cacheDir = $container->getParameter('kernel.cache_dir');
         assert(is_string($cacheDir));
         $this->cacheDir = $cacheDir;
+        $apcuSeed = $container->getParameter('graphqlite.apcu_seed');
+        assert(is_string($apcuSeed));
+        $this->apcuSeed = $apcuSeed;
         //$inputTypeUtils = new InputTypeUtils($reader, $namingStrategy);
 
         // Let's scan the whole container and tag the services that belong to the namespace we want to inspect.
@@ -431,7 +436,7 @@ class GraphQLiteCompilerPass implements CompilerPassInterface
     {
         if ($this->cache === null) {
             if (ApcuAdapter::isSupported()) {
-                $this->cache = new Psr16Cache(new ApcuAdapter('graphqlite_bundle'));
+                $this->cache = new Psr16Cache(new ApcuAdapter('graphqlite_bundle_'.$this->apcuSeed));
             } else {
                 $this->cache = new Psr16Cache(new PhpFilesAdapter('graphqlite_bundle', 0, $this->cacheDir));
             }
