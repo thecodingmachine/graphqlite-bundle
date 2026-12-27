@@ -222,7 +222,7 @@ class GraphQLiteTestingKernel extends Kernel implements CompilerPassInterface
 
             $container->loadFromExtension('graphqlite', $graphqliteConf);
         });
-        $confDir = $this->getProjectDir().'/tests/Fixtures/config';
+        $confDir = __DIR__.'/Fixtures/config';
 
         $loader->load($confDir.'/{packages}/*'.self::CONFIG_EXTS, 'glob');
         $loader->load($confDir.'/{packages}/'.$this->environment.'/**/*'.self::CONFIG_EXTS, 'glob');

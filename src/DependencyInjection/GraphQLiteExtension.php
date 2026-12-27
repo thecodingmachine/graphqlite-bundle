@@ -99,6 +99,12 @@ class GraphQLiteExtension extends Extension
         $container->setParameter('graphqlite.security.maximum_query_depth', $config['security']['maximum_query_depth'] ?? null);
         $container->setParameter('graphqlite.security.firewall_name', $config['security']['firewall_name'] ?? 'main');
 
+        // Projects served by the same PHP process share APCu. Use the same inputs as Symfony's default cache pool seed.
+        $container->setParameter('graphqlite.apcu_seed', ContainerBuilder::hash([
+            $container->getParameter('kernel.project_dir'),
+            $container->getParameter('kernel.container_class'),
+        ]));
+
         $loader->load('graphqlite.php');
 
         $definition = $container->getDefinition(ServerConfig::class);

@@ -34,7 +34,8 @@ jobs:
                       composer-cache-suffix: default
                     - name: php-8.5-prefer-lowest
                       php-version: '8.5'
-                      install-args: '--prefer-lowest'
+                      # GraphQLite 8.5 fixes the member visibility conflict with graphql-php 15.52.1+.
+                      install-args: '--prefer-lowest --with thecodingmachine/graphqlite:^8.5'
                       composer-cache-suffix: prefer-lowest
             fail-fast: false
         steps:
@@ -45,6 +46,7 @@ jobs:
               uses: shivammathur/setup-php@2.40.0
               with:
                   php-version: ${{ matrix.php-version }}
+                  extensions: apcu
                   ini-values: zend.assertions=1
 
             - name: composer-cache-dir
@@ -69,6 +71,12 @@ jobs:
             - name: phpunit
               run: |
                   vendor/bin/simple-phpunit --no-coverage
+
+            - name: Verify APCu isolation
+              if: matrix.name == 'php-8.5'
+              run: |
+                  php -d apc.enable_cli=1 -r 'exit(!function_exists("apcu_enabled") || !apcu_enabled());'
+                  php -d apc.enable_cli=1 vendor/bin/simple-phpunit --no-coverage tests/ApcuNamespaceTest.php
 
     static-analysis:
         runs-on: ubuntu-latest

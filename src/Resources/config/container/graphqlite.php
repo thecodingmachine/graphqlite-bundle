@@ -122,7 +122,7 @@ return static function (ContainerConfigurator $container) {
         );
 
     $services->set('graphqlite.apcucache', \Symfony\Component\Cache\Adapter\ApcuAdapter::class)
-        ->args(['graphqlite']);
+        ->args(['graphqlite_%graphqlite.apcu_seed%']);
 
     $services->set('graphqlite.psr16cache', \Symfony\Component\Cache\Psr16Cache::class)
         ->args([service('graphqlite.cache')]);
