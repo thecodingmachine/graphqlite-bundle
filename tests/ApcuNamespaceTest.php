@@ -4,75 +4,84 @@ namespace TheCodingMachine\GraphQLite\Bundle\Tests;
 
 use APCUIterator;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpFoundation\Request;
 use TheCodingMachine\GraphQLite\Schema;
-use function apcu_clear_cache;
-use function apcu_enabled;
-use function array_filter;
-use function array_intersect;
-use function array_keys;
-use function count;
-use function function_exists;
-use function iterator_to_array;
-use function strpos;
 
-/**
- * Projects served by the same PHP process share APCu, so each needs its own names in it.
- */
 class ApcuNamespaceTest extends TestCase
 {
+    private string $projectRoot;
+    private array $kernels = [];
+    private array $seeds = [];
+
+    protected function setUp(): void
+    {
+        $this->projectRoot = sys_get_temp_dir().'/graphqlite-projects-'.bin2hex(random_bytes(8));
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->seeds as $seed) {
+            apcu_delete(new APCUIterator('/^graphqlite_(?:bundle_)?'.preg_quote($seed, '/').':/'));
+        }
+        foreach ($this->kernels as $kernel) {
+            $kernel->shutdown();
+            (new Filesystem())->remove(dirname($kernel->getCacheDir()));
+        }
+    }
+
     public function testSchemaCacheNamespaceIsUniquePerProject(): void
     {
-        $first = $this->bootProject('/projects/first');
-        $firstAgain = $this->bootProject('/projects/first');
-        $second = $this->bootProject('/projects/second');
+        $first = $this->bootProject('first');
+        $firstAgain = $this->bootProject('first');
+        $second = $this->bootProject('second');
 
         $namespace = $first->getContainer()->getParameter('graphqlite.tests.apcu_namespace');
-
         $this->assertSame($namespace, $firstAgain->getContainer()->getParameter('graphqlite.tests.apcu_namespace'));
         $this->assertNotSame($namespace, $second->getContainer()->getParameter('graphqlite.tests.apcu_namespace'));
     }
 
-    /**
-     * Needs apc.enable_cli=1.
-     */
     public function testProjectsShareNoApcuEntries(): void
     {
         if (!function_exists('apcu_enabled') || !apcu_enabled()) {
-            $this->markTestSkipped('APCu is not enabled.');
+            $this->markTestSkipped('APCu is not enabled. Set apc.enable_cli=1.');
         }
 
-        $first = $this->apcuKeysOfProject('/projects/first');
-        $second = $this->apcuKeysOfProject('/projects/second');
+        // Both projects scan the same controller. Only the second provides its injected service.
+        $first = $this->bootProject('first');
+        $first->getContainer()->get(Schema::class)->assertValid();
 
-        foreach ([$first, $second] as $keys) {
-            $compilerPassKeys = array_filter($keys, static function (string $key): bool {
-                return strpos($key, 'graphqlite_bundle') === 0;
-            });
-            $this->assertNotEmpty($compilerPassKeys);
-            $this->assertGreaterThan(count($compilerPassKeys), count($keys));
-        }
+        $second = $this->bootProject('second', 'Second project');
+        $second->getContainer()->get(Schema::class)->assertValid();
+        $request = Request::create('/graphql', 'GET', ['query' => '{ projectName }']);
+        $response = $second->handle($request);
+        $this->assertSame(['data' => ['projectName' => 'Second project']], json_decode($response->getContent(), true));
 
-        $this->assertSame([], array_intersect($first, $second));
+        $this->assertSame([], array_intersect($this->apcuKeys($first), $this->apcuKeys($second)));
     }
 
-    /**
-     * @return string[]
-     */
-    private function apcuKeysOfProject(string $projectDir): array
+    /** @return string[] */
+    private function apcuKeys(ApcuTestingKernel $kernel): array
     {
-        apcu_clear_cache();
-        $this->bootProject($projectDir)->getContainer()->get(Schema::class)->assertValid();
-        $keys = array_keys(iterator_to_array(new APCUIterator('/^graphqlite/')));
-        apcu_clear_cache();
+        $seed = $kernel->getContainer()->getParameter('graphqlite.apcu_seed');
+        $keys = [];
+        foreach (['graphqlite_', 'graphqlite_bundle_'] as $prefix) {
+            $entries = iterator_to_array(new APCUIterator('/^'.$prefix.preg_quote($seed, '/').':/'));
+            $this->assertNotEmpty($entries, 'Missing APCu entries for '.$prefix.$seed);
+            $keys = array_merge($keys, array_keys($entries));
+        }
 
         return $keys;
     }
 
-    private function bootProject(string $projectDir): GraphQLiteTestingKernel
+    private function bootProject(string $directory, ?string $projectName = null): ApcuTestingKernel
     {
-        // Without debug, every kernel compiles its container in a new cache directory.
-        $kernel = new GraphQLiteTestingKernel(debug: false, projectDir: $projectDir);
+        $kernel = new ApcuTestingKernel($this->projectRoot.'/'.$directory, $projectName);
+        $this->kernels[] = $kernel;
         $kernel->boot();
+        if (function_exists('apcu_enabled') && apcu_enabled()) {
+            $this->seeds[] = $kernel->getContainer()->getParameter('graphqlite.apcu_seed');
+        }
 
         return $kernel;
     }

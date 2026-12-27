@@ -76,11 +76,6 @@ class GraphQLiteTestingKernel extends Kernel implements CompilerPassInterface
     private $schemaAutoReload;
 
     /**
-     * @var string|null
-     */
-    private $projectDir;
-
-    /**
      * @param string[] $controllersNamespace
      * @param string[] $typesNamespace
      */
@@ -95,11 +90,9 @@ class GraphQLiteTestingKernel extends Kernel implements CompilerPassInterface
                                 array $typesNamespace = ['TheCodingMachine\\GraphQLite\\Bundle\\Tests\\Fixtures\\Types\\', 'TheCodingMachine\\GraphQLite\\Bundle\\Tests\\Fixtures\\Entities\\'],
                                 bool $debug = true,
                                 string $environment = 'test',
-                                ?bool $schemaAutoReload = null,
-                                ?string $projectDir = null)
+                                ?bool $schemaAutoReload = null)
     {
         parent::__construct($environment, $debug);
-        $this->projectDir = $projectDir;
         $this->schemaAutoReload = $schemaAutoReload;
         // Without debug the kernel reuses a dumped container without checking whether its sources
         // changed, which would hide an edit to the compiler pass from the tests.
@@ -113,11 +106,6 @@ class GraphQLiteTestingKernel extends Kernel implements CompilerPassInterface
         $this->maximumQueryDepth = $maximumQueryDepth;
         $this->controllersNamespace = $controllersNamespace;
         $this->typesNamespace = $typesNamespace;
-    }
-
-    public function getProjectDir(): string
-    {
-        return $this->projectDir ?? parent::getProjectDir();
     }
 
     public function registerBundles(): iterable
@@ -271,9 +259,5 @@ class GraphQLiteTestingKernel extends Kernel implements CompilerPassInterface
             $container->getDefinition(SchemaFactory::class)->getMethodCalls(),
             0
         ));
-        $container->setParameter(
-            'graphqlite.tests.apcu_namespace',
-            $container->getDefinition('graphqlite.apcucache')->getArgument(0)
-        );
     }
 }
